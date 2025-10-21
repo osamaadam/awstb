@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -42,32 +43,62 @@ func (c *Client) ListQueuesWithInfo(ctx context.Context) ([]QueueInfo, error) {
 	fetchSpinner.Start()
 	defer fetchSpinner.Done()
 
+	type queueResult struct {
+		info QueueInfo
+		err  error
+	}
+
+	resultsChan := make(chan queueResult, len(result.QueueUrls))
+
+	for _, url := range result.QueueUrls {
+		go func(queueURL string) {
+			const maxRetries = 3
+			var lastErr error
+
+			for attempt := 0; attempt < maxRetries; attempt++ {
+				if attempt > 0 {
+					time.Sleep(time.Duration(1<<uint(attempt)) * time.Second)
+				}
+
+				attrInput := &sqs.GetQueueAttributesInput{
+					QueueUrl: awssdk.String(queueURL),
+					AttributeNames: []types.QueueAttributeName{
+						types.QueueAttributeNameApproximateNumberOfMessages,
+					},
+				}
+
+				attrResult, err := sqsClient.GetQueueAttributes(ctx, attrInput)
+				if err != nil {
+					lastErr = err
+					continue
+				}
+
+				var msgCount int32
+				if countStr, ok := attrResult.Attributes["ApproximateNumberOfMessages"]; ok {
+					fmt.Sscanf(countStr, "%d", &msgCount)
+				}
+
+				name := extractQueueName(queueURL)
+				resultsChan <- queueResult{
+					info: QueueInfo{
+						URL:               queueURL,
+						Name:              name,
+						AvailableMessages: msgCount,
+					},
+				}
+				return
+			}
+
+			resultsChan <- queueResult{err: lastErr}
+		}(url)
+	}
+
 	queues := make([]QueueInfo, 0, len(result.QueueUrls))
-	for i, url := range result.QueueUrls {
-		attrInput := &sqs.GetQueueAttributesInput{
-			QueueUrl: awssdk.String(url),
-			AttributeNames: []types.QueueAttributeName{
-				types.QueueAttributeNameApproximateNumberOfMessages,
-			},
+	for i := 0; i < len(result.QueueUrls); i++ {
+		res := <-resultsChan
+		if res.err == nil {
+			queues = append(queues, res.info)
 		}
-
-		attrResult, err := sqsClient.GetQueueAttributes(ctx, attrInput)
-		if err != nil {
-			continue
-		}
-
-		var msgCount int32
-		if countStr, ok := attrResult.Attributes["ApproximateNumberOfMessages"]; ok {
-			fmt.Sscanf(countStr, "%d", &msgCount)
-		}
-
-		parts := extractQueueName(url)
-		queues = append(queues, QueueInfo{
-			URL:               url,
-			Name:              parts,
-			AvailableMessages: msgCount,
-		})
-
 		fetchSpinner.UpdateCount(i + 1)
 	}
 
