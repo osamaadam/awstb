@@ -19,23 +19,33 @@ type UserPool struct {
 func (c *Client) ListUserPools(ctx context.Context) ([]UserPool, error) {
 	client := cognitoidentityprovider.NewFromConfig(c.cfg)
 
-	input := &cognitoidentityprovider.ListUserPoolsInput{
-		MaxResults: aws.Int32(60),
-	}
-
-	result, err := client.ListUserPools(ctx, input)
-	if err != nil {
-		return nil, fmt.Errorf("ListUserPools API call failed: %w", err)
-	}
-
 	var pools []UserPool
-	for _, pool := range result.UserPools {
-		if pool.Id != nil && pool.Name != nil {
-			pools = append(pools, UserPool{
-				ID:   *pool.Id,
-				Name: fmt.Sprintf("%s (%s)", *pool.Name, *pool.Id),
-			})
+	var nextToken *string
+
+	for {
+		input := &cognitoidentityprovider.ListUserPoolsInput{
+			MaxResults: aws.Int32(60),
+			NextToken:  nextToken,
 		}
+
+		result, err := client.ListUserPools(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("ListUserPools API call failed: %w", err)
+		}
+
+		for _, pool := range result.UserPools {
+			if pool.Id != nil && pool.Name != nil {
+				pools = append(pools, UserPool{
+					ID:   *pool.Id,
+					Name: fmt.Sprintf("%s (%s)", *pool.Name, *pool.Id),
+				})
+			}
+		}
+
+		if result.NextToken == nil {
+			break
+		}
+		nextToken = result.NextToken
 	}
 
 	return pools, nil

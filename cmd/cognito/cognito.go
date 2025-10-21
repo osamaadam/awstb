@@ -20,6 +20,8 @@ func NewCognitoCmd() *cobra.Command {
 	cognitoCmd.AddCommand(setPasswordCmd())
 	cognitoCmd.AddCommand(verifyCmd())
 	cognitoCmd.AddCommand(unverifyCmd())
+	cognitoCmd.AddCommand(addToGroupsCmd())
+	cognitoCmd.AddCommand(removeFromGroupsCmd())
 
 	return cognitoCmd
 }
