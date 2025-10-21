@@ -1,84 +1,205 @@
 # awstb - AWS Toolbox
 
-A TUI (Terminal User Interface) application for common AWS operations.
-
-## Features
-
-- **Interactive User Experience**: Uses Bubbletea for rich terminal UIs
-- **AWS Cognito Operations**: Manage Cognito user pools and users
-- **Beautiful Error Messages**: Formatted error output with padding and styling
-- **Profile Support**: Use AWS profiles from `~/.aws/credentials`
-- **Region Overrides**: Specify AWS region via flag
+A command-line tool for common AWS operations with interactive menus and beautiful terminal UI.
 
 ## Installation
 
+### Using go install
+
 ```bash
+go install github.com/osamaadam/awstb@latest
+```
+
+### Building from source
+
+```bash
+git clone https://github.com/osamaadam/awstb.git
+cd awstb
 go build -o awstb
 ```
 
-## Configuration
-
-awstb uses standard AWS credential configuration:
-
-1. Environment variables: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`
-2. AWS credentials file: `~/.aws/credentials`
-3. IAM roles (when running on EC2/ECS/Lambda)
-
-## Commands
-
-### Cognito
-
-#### Set Password
-
-Set a permanent password for a Cognito user (admin operation).
+## Quick Start
 
 ```bash
-# With pool ID specified
-awstb cognito set-password --pool-id us-east-1_ABC123 --username user@example.com
+# Run with your AWS credentials
+awstb cognito set-password --username user@example.com
+awstb sqs purge
+```
 
-# Interactive pool selection
+## Prerequisites
+
+Configure AWS credentials using one of these methods:
+
+1. **Environment variables**:
+
+   ```bash
+   export AWS_ACCESS_KEY_ID="your-key"
+   export AWS_SECRET_ACCESS_KEY="your-secret"
+   ```
+
+2. **AWS credentials file** (`~/.aws/credentials`):
+
+   ```ini
+   [default]
+   aws_access_key_id = your-key
+   aws_secret_access_key = your-secret
+
+   [production]
+   aws_access_key_id = prod-key
+   aws_secret_access_key = prod-secret
+   ```
+
+3. **IAM roles** (when running on EC2/ECS/Lambda)
+
+## Global Options
+
+These work with any command:
+
+- `--profile <name>` - Use a specific AWS profile (e.g., `production`, `staging`)
+- `--region <region>` - Override AWS region (e.g., `us-west-2`, `eu-west-1`)
+
+Example:
+
+```bash
+awstb --profile production --region us-west-2 cognito set-password --username user@example.com
+```
+
+## Cognito Commands
+
+### Set User Password
+
+Change a user's password without requiring the old password (admin operation).
+
+```bash
+# Interactive mode - select pool from list
 awstb cognito set-password --username user@example.com
 
-# With AWS profile
-awstb cognito set-password --profile production --username user@example.com
-
-# With custom region
-awstb cognito set-password --region us-west-2 --username user@example.com
+# Direct mode - specify pool ID
+awstb cognito set-password --pool-id us-east-1_ABC123 --username user@example.com
 ```
 
-## Global Flags
+### Verify User Attributes
 
-- `--profile` - AWS profile to use from credentials file
-- `--region` - AWS region to use (overrides AWS_REGION env var)
+Mark email or phone as verified without sending confirmation code.
 
-## Architecture
+```bash
+# Verify email address
+awstb cognito verify email --username user@example.com
 
-- **CLI Framework**: [Cobra](https://github.com/spf13/cobra)
-- **TUI Framework**: [Bubbletea](https://github.com/charmbracelet/bubbletea)
-- **Configuration**: [Viper](https://github.com/spf13/viper) (ready for future use)
-- **AWS SDK**: AWS SDK for Go v2
-
-### Project Structure
-
-```
-awstb/
-├── cmd/                    # Command definitions
-│   ├── root.go            # Root command
-│   └── cognito/           # Cognito commands
-│       ├── cognito.go
-│       └── set_password.go
-├── internal/
-│   ├── aws/               # AWS operations
-│   │   ├── credentials.go # Credential verification
-│   │   └── cognito/       # Cognito service
-│   │       └── password.go
-│   └── ui/                # UI components
-│       ├── format.go      # Error/success formatting
-│       └── selector/      # Reusable list selector
-│           └── selector.go
-└── main.go                # Entry point
+# Verify phone number
+awstb cognito verify phone --pool-id us-east-1_ABC123 --username user@example.com
 ```
 
-## Development
+### Unverify User Attributes
 
-See [.github/copilot-instructions.md](.github/copilot-instructions.md) for coding standards and contribution guidelines.
+Mark email or phone as unverified.
+
+```bash
+awstb cognito unverify email --username user@example.com
+awstb cognito unverify phone --username user@example.com
+```
+
+### Manage User Groups
+
+Add or remove users from Cognito groups using multi-select menus.
+
+```bash
+# Add user to groups (select from available groups)
+awstb cognito add-group --username user@example.com
+
+# Remove user from groups (select from user's current groups)
+awstb cognito remove-group --username user@example.com
+```
+
+**Navigation**:
+
+- ↑/↓ or j/k - Move up/down
+- Space - Select/deselect (✓ marks selected)
+- / - Search/filter
+- Enter - Confirm
+- Esc or Ctrl+C - Cancel
+
+### Export Users
+
+Export all users from a pool to a file (JSON Lines format).
+
+```bash
+awstb cognito export --file backup.jsonl
+```
+
+Exports include:
+
+- User attributes (email, name, etc.)
+- Group memberships
+- Account status (enabled/disabled)
+- Verification status
+
+### Import Users
+
+Import users from a file into a pool.
+
+```bash
+awstb cognito import --file backup.jsonl
+```
+
+Creates users with:
+
+- All attributes restored
+- Group memberships applied
+- Account status preserved
+
+## SQS Commands
+
+### Purge Queues
+
+Delete all messages from one or more queues.
+
+```bash
+# Interactive mode - select from list
+awstb sqs purge
+
+# Direct mode - specify queue names
+awstb sqs purge --queue "queue1,queue2,queue3"
+```
+
+The interactive list shows each queue's approximate message count, sorted by most messages first.
+
+## Tips
+
+**Use interactive mode** when you're not sure of exact IDs:
+
+```bash
+awstb cognito set-password --username user@example.com
+# You'll see a list of pools to choose from
+```
+
+**Use direct mode** in scripts or when you know the IDs:
+
+```bash
+awstb cognito set-password --pool-id us-east-1_ABC123 --username user@example.com
+```
+
+**Combine with AWS profiles** for different environments:
+
+```bash
+awstb --profile staging cognito export --file staging-backup.jsonl
+awstb --profile production cognito export --file prod-backup.jsonl
+```
+
+## Troubleshooting
+
+### "No AWS credentials found"
+
+- Check your `~/.aws/credentials` file exists
+- Or set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` environment variables
+
+### "Rate limit exceeded"
+
+- The tool has built-in rate limiting and retries
+- If issues persist, wait a few minutes and try again
+
+### "Access denied"
+
+- Ensure your AWS credentials have the necessary permissions
+- For Cognito: `cognito-idp:*` permissions
+- For SQS: `sqs:ListQueues`, `sqs:GetQueueAttributes`, `sqs:PurgeQueue`
