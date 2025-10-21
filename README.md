@@ -84,10 +84,13 @@ Mark email or phone as verified without sending confirmation code.
 
 ```bash
 # Verify email address
-awstb cognito verify email --username user@example.com
+awstb cognito verify --username user@example.com --email
 
 # Verify phone number
-awstb cognito verify phone --pool-id us-east-1_ABC123 --username user@example.com
+awstb cognito verify --username user@example.com --phone
+
+# Verify both email and phone
+awstb cognito verify --pool-id us-east-1_ABC123 --username user@example.com --email --phone
 ```
 
 ### Unverify User Attributes
@@ -95,8 +98,14 @@ awstb cognito verify phone --pool-id us-east-1_ABC123 --username user@example.co
 Mark email or phone as unverified.
 
 ```bash
-awstb cognito unverify email --username user@example.com
-awstb cognito unverify phone --username user@example.com
+# Unverify email address
+awstb cognito unverify --username user@example.com --email
+
+# Unverify phone number
+awstb cognito unverify --username user@example.com --phone
+
+# Unverify both email and phone
+awstb cognito unverify --pool-id us-east-1_ABC123 --username user@example.com --email --phone
 ```
 
 ### Manage User Groups
