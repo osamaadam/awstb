@@ -22,6 +22,8 @@ func NewCognitoCmd() *cobra.Command {
 	cognitoCmd.AddCommand(unverifyCmd())
 	cognitoCmd.AddCommand(addToGroupsCmd())
 	cognitoCmd.AddCommand(removeFromGroupsCmd())
+	cognitoCmd.AddCommand(exportCmd())
+	cognitoCmd.AddCommand(importCmd())
 
 	return cognitoCmd
 }

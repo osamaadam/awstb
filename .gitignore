@@ -13,6 +13,7 @@ awstb
 
 # Go workspace file
 go.work
+*.jsonl
 
 # IDE
 .vscode/
