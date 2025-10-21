@@ -11,7 +11,7 @@ import (
 
 // UpdateUserAttribute updates a user attribute in Cognito with the specified value
 func (c *Client) UpdateUserAttribute(ctx context.Context, userPoolID, username, attributeName, attributeValue string) error {
-	client := cognitoidentityprovider.NewFromConfig(c.cfg)
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
 
 	input := &cognitoidentityprovider.AdminUpdateUserAttributesInput{
 		UserPoolId: aws.String(userPoolID),

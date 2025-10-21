@@ -7,6 +7,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/osamaadam/awstb/internal/ui/selector"
+	"github.com/osamaadam/awstb/internal/ui/spinner"
 )
 
 // Group represents a Cognito User Pool Group
@@ -17,7 +18,11 @@ type Group struct {
 
 // ListGroups retrieves all groups in a Cognito User Pool
 func (c *Client) ListGroups(ctx context.Context, userPoolID string) ([]Group, error) {
-	client := cognitoidentityprovider.NewFromConfig(c.cfg)
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
+
+	fetchSpinner := spinner.NewSpinner("Fetching groups")
+	fetchSpinner.Start()
+	defer fetchSpinner.Done()
 
 	var groups []Group
 	var nextToken *string
@@ -46,6 +51,8 @@ func (c *Client) ListGroups(ctx context.Context, userPoolID string) ([]Group, er
 			}
 		}
 
+		fetchSpinner.UpdateCount(len(groups))
+
 		if result.NextToken == nil {
 			break
 		}
@@ -57,7 +64,11 @@ func (c *Client) ListGroups(ctx context.Context, userPoolID string) ([]Group, er
 
 // ListUserGroups retrieves all groups a user belongs to
 func (c *Client) ListUserGroups(ctx context.Context, userPoolID, username string) ([]Group, error) {
-	client := cognitoidentityprovider.NewFromConfig(c.cfg)
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
+
+	fetchSpinner := spinner.NewSpinner("Fetching user groups")
+	fetchSpinner.Start()
+	defer fetchSpinner.Done()
 
 	var groups []Group
 	var nextToken *string
@@ -86,6 +97,8 @@ func (c *Client) ListUserGroups(ctx context.Context, userPoolID, username string
 				groups = append(groups, g)
 			}
 		}
+
+		fetchSpinner.UpdateCount(len(groups))
 
 		if result.NextToken == nil {
 			break
@@ -177,7 +190,7 @@ func (c *Client) SelectUserGroups(ctx context.Context, userPoolID, username stri
 
 // AddUserToGroups adds a user to multiple groups
 func (c *Client) AddUserToGroups(ctx context.Context, userPoolID, username string, groups []string) error {
-	client := cognitoidentityprovider.NewFromConfig(c.cfg)
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
 
 	type result struct {
 		groupName string
@@ -211,7 +224,7 @@ func (c *Client) AddUserToGroups(ctx context.Context, userPoolID, username strin
 
 // RemoveUserFromGroups removes a user from multiple groups
 func (c *Client) RemoveUserFromGroups(ctx context.Context, userPoolID, username string, groups []string) error {
-	client := cognitoidentityprovider.NewFromConfig(c.cfg)
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
 
 	type result struct {
 		groupName string

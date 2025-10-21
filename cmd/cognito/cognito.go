@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/osamaadam/awstb/cmd"
+	"github.com/osamaadam/awstb/internal/aws"
 	awscognito "github.com/osamaadam/awstb/internal/aws/cognito"
 	"github.com/spf13/cobra"
 )
@@ -38,10 +39,12 @@ func getOrSelectUserPool(userPoolID string) (string, error) {
 	profile := cmd.GetAWSProfile()
 	region := cmd.GetAWSRegion()
 
-	client, err := awscognito.NewClient(ctx, profile, region)
+	awsClient, err := aws.NewClient(ctx, profile, region)
 	if err != nil {
-		return "", fmt.Errorf("failed to create Cognito client: %w", err)
+		return "", fmt.Errorf("failed to create AWS client: %w", err)
 	}
+
+	client := &awscognito.Client{Client: awsClient}
 
 	selectedPoolID, err := client.SelectUserPool(ctx)
 	if err != nil {

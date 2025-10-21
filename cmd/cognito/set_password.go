@@ -6,6 +6,7 @@ import (
 	"syscall"
 
 	"github.com/osamaadam/awstb/cmd"
+	"github.com/osamaadam/awstb/internal/aws"
 	awscognito "github.com/osamaadam/awstb/internal/aws/cognito"
 	"github.com/osamaadam/awstb/internal/ui"
 	"github.com/spf13/cobra"
@@ -49,10 +50,12 @@ func runSetPassword(userPoolID, username string) error {
 	profile := cmd.GetAWSProfile()
 	region := cmd.GetAWSRegion()
 
-	client, err := awscognito.NewClient(ctx, profile, region)
+	awsClient, err := aws.NewClient(ctx, profile, region)
 	if err != nil {
-		return fmt.Errorf("failed to create Cognito client: %w", err)
+		return fmt.Errorf("failed to create AWS client: %w", err)
 	}
+
+	client := &awscognito.Client{Client: awsClient}
 
 	fmt.Print("Enter new password: ")
 	passwordBytes, err := term.ReadPassword(int(syscall.Stdin))

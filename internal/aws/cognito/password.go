@@ -10,7 +10,7 @@ import (
 
 // SetAdminPassword sets a permanent password for a user in a Cognito User Pool
 func (c *Client) SetAdminPassword(ctx context.Context, userPoolID, username, password string) error {
-	client := cognitoidentityprovider.NewFromConfig(c.cfg)
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
 
 	input := &cognitoidentityprovider.AdminSetUserPasswordInput{
 		UserPoolId: aws.String(userPoolID),

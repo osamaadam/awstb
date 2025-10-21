@@ -7,6 +7,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/osamaadam/awstb/internal/ui/selector"
+	"github.com/osamaadam/awstb/internal/ui/spinner"
 )
 
 // UserPool represents a Cognito User Pool
@@ -17,7 +18,11 @@ type UserPool struct {
 
 // ListUserPools retrieves all Cognito User Pools in the configured region
 func (c *Client) ListUserPools(ctx context.Context) ([]UserPool, error) {
-	client := cognitoidentityprovider.NewFromConfig(c.cfg)
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
+
+	fetchSpinner := spinner.NewSpinner("Fetching user pools")
+	fetchSpinner.Start()
+	defer fetchSpinner.Done()
 
 	var pools []UserPool
 	var nextToken *string
@@ -41,6 +46,8 @@ func (c *Client) ListUserPools(ctx context.Context) ([]UserPool, error) {
 				})
 			}
 		}
+
+		fetchSpinner.UpdateCount(len(pools))
 
 		if result.NextToken == nil {
 			break

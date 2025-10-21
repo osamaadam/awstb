@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 	"github.com/osamaadam/awstb/internal/ui/progress"
+	"github.com/osamaadam/awstb/internal/ui/spinner"
 	"golang.org/x/time/rate"
 )
 
@@ -30,17 +31,19 @@ type User struct {
 }
 
 func (c *Client) ExportUsers(ctx context.Context, userPoolID string, writer io.Writer) error {
-	client := cognitoidentityprovider.NewFromConfig(c.cfg)
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
 	encoder := json.NewEncoder(writer)
 	limiter := rate.NewLimiter(rate.Every(cognitoRateLimitEvery), cognitoRateLimit)
 
-	fmt.Fprintln(os.Stderr, "Fetching users from pool...")
+	fetchSpinner := spinner.NewSpinner("Fetching users")
+	fetchSpinner.Start()
 
 	var allUsers []types.UserType
 	var nextToken *string
 
 	for {
 		if err := limiter.Wait(ctx); err != nil {
+			fetchSpinner.Done()
 			return fmt.Errorf("rate limiter error: %w", err)
 		}
 
@@ -52,10 +55,12 @@ func (c *Client) ExportUsers(ctx context.Context, userPoolID string, writer io.W
 
 		result, err := client.ListUsers(ctx, input)
 		if err != nil {
+			fetchSpinner.Done()
 			return fmt.Errorf("ListUsers API call failed: %w", err)
 		}
 
 		allUsers = append(allUsers, result.Users...)
+		fetchSpinner.UpdateCount(len(allUsers))
 
 		if result.PaginationToken == nil {
 			break
@@ -63,12 +68,12 @@ func (c *Client) ExportUsers(ctx context.Context, userPoolID string, writer io.W
 		nextToken = result.PaginationToken
 	}
 
+	fetchSpinner.Done()
+
 	if len(allUsers) == 0 {
 		fmt.Fprintln(os.Stderr, "No users found in pool")
 		return nil
 	}
-
-	fmt.Fprintf(os.Stderr, "Found %d users. Exporting...\n", len(allUsers))
 
 	tracker := progress.NewProgressTracker(len(allUsers), "Exporting users")
 	tracker.Start()
@@ -166,7 +171,7 @@ func (c *Client) ExportUsers(ctx context.Context, userPoolID string, writer io.W
 }
 
 func (c *Client) ImportUsers(ctx context.Context, userPoolID string, reader io.Reader) error {
-	client := cognitoidentityprovider.NewFromConfig(c.cfg)
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
 	limiter := rate.NewLimiter(rate.Every(cognitoRateLimitEvery), cognitoRateLimit)
 
 	const maxRetries = 5
