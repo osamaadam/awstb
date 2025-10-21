@@ -1,6 +1,11 @@
 package cognito
 
 import (
+	"context"
+	"fmt"
+
+	"github.com/osamaadam/awstb/cmd"
+	awscognito "github.com/osamaadam/awstb/internal/aws/cognito"
 	"github.com/spf13/cobra"
 )
 
@@ -12,7 +17,33 @@ func NewCognitoCmd() *cobra.Command {
 		Long:  `Perform various AWS Cognito operations like setting passwords, managing users, and more.`,
 	}
 
-	cognitoCmd.AddCommand(newSetPasswordCmd())
+	cognitoCmd.AddCommand(setPasswordCmd())
+	cognitoCmd.AddCommand(verifyCmd())
+	cognitoCmd.AddCommand(unverifyCmd())
 
 	return cognitoCmd
+}
+
+// getOrSelectUserPool returns the pool ID if provided, otherwise prompts for selection
+func getOrSelectUserPool(userPoolID string) (string, error) {
+	if userPoolID != "" {
+		return userPoolID, nil
+	}
+
+	ctx := context.Background()
+	profile := cmd.GetAWSProfile()
+	region := cmd.GetAWSRegion()
+
+	client, err := awscognito.NewClient(ctx, profile, region)
+	if err != nil {
+		return "", fmt.Errorf("failed to create Cognito client: %w", err)
+	}
+
+	selectedPoolID, err := client.SelectUserPool(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to select user pool: %w", err)
+	}
+
+	fmt.Printf("Selected pool: %s\n\n", selectedPoolID)
+	return selectedPoolID, nil
 }

@@ -12,7 +12,7 @@ import (
 	"golang.org/x/term"
 )
 
-func newSetPasswordCmd() *cobra.Command {
+func setPasswordCmd() *cobra.Command {
 	var userPoolID string
 	var username string
 
@@ -40,17 +40,18 @@ If --pool-id is not provided, an interactive selector will display available use
 }
 
 func runSetPassword(userPoolID, username string) error {
+	userPoolID, err := getOrSelectUserPool(userPoolID)
+	if err != nil {
+		return err
+	}
+
 	ctx := context.Background()
 	profile := cmd.GetAWSProfile()
 	region := cmd.GetAWSRegion()
 
-	if userPoolID == "" {
-		selectedPoolID, err := awscognito.SelectUserPool(ctx, profile, region)
-		if err != nil {
-			return fmt.Errorf("failed to select user pool: %w", err)
-		}
-		userPoolID = selectedPoolID
-		fmt.Printf("Selected pool: %s\n\n", userPoolID)
+	client, err := awscognito.NewClient(ctx, profile, region)
+	if err != nil {
+		return fmt.Errorf("failed to create Cognito client: %w", err)
 	}
 
 	fmt.Print("Enter new password: ")
@@ -76,7 +77,7 @@ func runSetPassword(userPoolID, username string) error {
 		return fmt.Errorf("passwords do not match")
 	}
 
-	if err := awscognito.SetAdminPassword(ctx, userPoolID, username, password, profile, region); err != nil {
+	if err := client.SetAdminPassword(ctx, userPoolID, username, password); err != nil {
 		return fmt.Errorf("failed to set password: %w", err)
 	}
 
