@@ -6,6 +6,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.39.3
 	github.com/aws/aws-sdk-go-v2/config v1.31.13
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.57.8
+	github.com/aws/aws-sdk-go-v2/service/ecs v1.65.2
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.42.9
 	github.com/charmbracelet/bubbles v0.21.0
 	github.com/charmbracelet/bubbletea v1.3.10
