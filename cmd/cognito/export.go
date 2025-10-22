@@ -6,8 +6,8 @@ import (
 	"os"
 
 	"github.com/osamaadam/awstb/cmd"
+	"github.com/osamaadam/awstb/internal/aws"
 	awscognito "github.com/osamaadam/awstb/internal/aws/cognito"
-"github.com/osamaadam/awstb/internal/aws"
 	"github.com/osamaadam/awstb/internal/ui"
 	"github.com/spf13/cobra"
 )
@@ -49,14 +49,11 @@ func runExport(userPoolID, filePath string) error {
 	region := cmd.GetAWSRegion()
 
 	awsClient, err := aws.NewClient(ctx, profile, region)
-if err != nil {
-return fmt.Errorf("failed to create AWS client: %w", err)
-}
-
-client := &awscognito.Client{Client: awsClient}
 	if err != nil {
-		return fmt.Errorf("failed to create Cognito client: %w", err)
+		return fmt.Errorf("failed to create AWS client: %w", err)
 	}
+
+	client := &awscognito.Client{Client: awsClient}
 
 	file, err := os.Create(filePath)
 	if err != nil {
