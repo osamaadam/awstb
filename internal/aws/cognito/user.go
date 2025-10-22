@@ -9,6 +9,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/osamaadam/awstb/internal/awsutil"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
@@ -39,33 +41,27 @@ func (c *Client) ExportUsers(ctx context.Context, userPoolID string, writer io.W
 	fetchSpinner.Start()
 
 	var allUsers []types.UserType
-	var nextToken *string
-
-	for {
+	err := awsutil.Paginate(ctx, func(token *string) (*string, error) {
 		if err := limiter.Wait(ctx); err != nil {
 			fetchSpinner.Done()
-			return fmt.Errorf("rate limiter error: %w", err)
+			return nil, fmt.Errorf("rate limiter error: %w", err)
 		}
-
 		input := &cognitoidentityprovider.ListUsersInput{
 			UserPoolId:      aws.String(userPoolID),
 			Limit:           aws.Int32(60),
-			PaginationToken: nextToken,
+			PaginationToken: token,
 		}
-
 		result, err := client.ListUsers(ctx, input)
 		if err != nil {
 			fetchSpinner.Done()
-			return fmt.Errorf("ListUsers API call failed: %w", err)
+			return nil, fmt.Errorf("ListUsers API call failed: %w", err)
 		}
-
 		allUsers = append(allUsers, result.Users...)
 		fetchSpinner.UpdateCount(len(allUsers))
-
-		if result.PaginationToken == nil {
-			break
-		}
-		nextToken = result.PaginationToken
+		return result.PaginationToken, nil
+	})
+	if err != nil {
+		return err
 	}
 
 	fetchSpinner.Done()

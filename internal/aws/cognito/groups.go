@@ -6,6 +6,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
+	"github.com/osamaadam/awstb/internal/awsutil"
 	"github.com/osamaadam/awstb/internal/ui/selector"
 	"github.com/osamaadam/awstb/internal/ui/spinner"
 )
@@ -25,20 +26,16 @@ func (c *Client) ListGroups(ctx context.Context, userPoolID string) ([]Group, er
 	defer fetchSpinner.Done()
 
 	var groups []Group
-	var nextToken *string
-
-	for {
+	err := awsutil.Paginate(ctx, func(token *string) (*string, error) {
 		input := &cognitoidentityprovider.ListGroupsInput{
 			UserPoolId: aws.String(userPoolID),
 			Limit:      aws.Int32(60),
-			NextToken:  nextToken,
+			NextToken:  token,
 		}
-
 		result, err := client.ListGroups(ctx, input)
 		if err != nil {
 			return nil, fmt.Errorf("ListGroups API call failed: %w", err)
 		}
-
 		for _, group := range result.Groups {
 			if group.GroupName != nil {
 				g := Group{
@@ -50,15 +47,12 @@ func (c *Client) ListGroups(ctx context.Context, userPoolID string) ([]Group, er
 				groups = append(groups, g)
 			}
 		}
-
 		fetchSpinner.UpdateCount(len(groups))
-
-		if result.NextToken == nil {
-			break
-		}
-		nextToken = result.NextToken
+		return result.NextToken, nil
+	})
+	if err != nil {
+		return nil, err
 	}
-
 	return groups, nil
 }
 
