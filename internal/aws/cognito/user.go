@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
+	"github.com/aws/smithy-go"
 	"github.com/osamaadam/awstb/internal/ui/progress"
 	"github.com/osamaadam/awstb/internal/ui/spinner"
 	"golang.org/x/time/rate"
@@ -38,6 +40,14 @@ type User struct {
 	UserStatus string            `json:"user_status"`
 }
 
+type importOutcome uint8
+
+const (
+	importCreated   importOutcome = iota + 1
+	importUpdated
+	importRecreated
+)
+
 type emailImportReport struct {
 	Requested int
 	Matched   int
@@ -46,6 +56,17 @@ type emailImportReport struct {
 	Recreated int
 	Skipped   int
 	Failed    int
+}
+
+func (r *emailImportReport) record(outcome importOutcome) {
+	switch outcome {
+	case importCreated:
+		r.Created++
+	case importUpdated:
+		r.Updated++
+	case importRecreated:
+		r.Recreated++
+	}
 }
 
 type cognitoIdentity struct {
@@ -275,48 +296,24 @@ func (c *Client) ImportUsersByEmail(ctx context.Context, userPoolID string, read
 			continue
 		}
 
-		switch {
-		case destinationUsername == "":
-			if err := c.createImportedUser(ctx, client, limiter, userPoolID, user.User); err != nil {
-				report.Failed++
-				if !continueOnError {
-					return fmt.Errorf("failed to create user %s: %w", user.User.Username, err)
-				}
-				fmt.Fprintf(os.Stderr, "Failed creating user %s: %v\n", user.User.Username, err)
-				continue
-			}
-			report.Created++
-		case destinationUsername == user.User.Username:
-			if err := c.updateImportedUser(ctx, userPoolID, destinationUsername, user.User); err != nil {
-				report.Failed++
-				if !continueOnError {
-					return fmt.Errorf("failed to update user %s: %w", destinationUsername, err)
-				}
-				fmt.Fprintf(os.Stderr, "Failed updating user %s: %v\n", destinationUsername, err)
-				continue
-			}
-			report.Updated++
+		var outcome importOutcome
+		switch destinationUsername {
+		case "":
+			outcome, err = c.importUserNoDestination(ctx, client, limiter, userPoolID, user)
+		case user.User.Username:
+			outcome, err = c.importUserSameDestination(ctx, userPoolID, destinationUsername, user)
 		default:
-			if !allowRecreate {
-				err = fmt.Errorf("recreate required for email %s (destination username %s, source username %s); rerun with --allow-recreate", user.Email, destinationUsername, user.User.Username)
-				report.Failed++
-				if !continueOnError {
-					return err
-				}
-				fmt.Fprintf(os.Stderr, "%v\n", err)
-				continue
-			}
-
-			if err := c.recreateImportedUser(ctx, client, limiter, userPoolID, destinationUsername, user.User); err != nil {
-				report.Failed++
-				if !continueOnError {
-					return fmt.Errorf("failed to recreate user for email %s: %w", user.Email, err)
-				}
-				fmt.Fprintf(os.Stderr, "Failed recreating user for %s: %v\n", user.Email, err)
-				continue
-			}
-			report.Recreated++
+			outcome, err = c.importUserDifferentDestination(ctx, client, limiter, userPoolID, destinationUsername, user, allowRecreate)
 		}
+		if err != nil {
+			report.Failed++
+			if !continueOnError {
+				return err
+			}
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			continue
+		}
+		report.record(outcome)
 	}
 
 	printEmailImportSummary(report, false)
@@ -394,22 +391,91 @@ func (c *Client) planEmailImport(ctx context.Context, userPoolID string, users [
 			return report, err
 		}
 
-		switch {
-		case destinationUsername == "":
-			report.Created++
-		case destinationUsername == user.User.Username:
-			report.Updated++
-		default:
-			if allowRecreate {
-				report.Recreated++
-			} else {
-				report.Failed++
-				return report, fmt.Errorf("recreate required for email %s (destination username %s, source username %s); rerun with --allow-recreate", user.Email, destinationUsername, user.User.Username)
-			}
+		outcome, err := classifyImportAction(destinationUsername, user.User.Username, user.Email, allowRecreate)
+		if err != nil {
+			report.Failed++
+			return report, err
 		}
+		report.record(outcome)
 	}
 
 	return report, nil
+}
+
+func classifyImportAction(destinationUsername, sourceUsername, email string, allowRecreate bool) (importOutcome, error) {
+	switch destinationUsername {
+	case "":
+		return importCreated, nil
+	case sourceUsername:
+		return importUpdated, nil
+	default:
+		if !allowRecreate {
+			return 0, fmt.Errorf("recreate required for email %s (destination username %s, source username %s); rerun with --allow-recreate", email, destinationUsername, sourceUsername)
+		}
+		return importRecreated, nil
+	}
+}
+
+func (c *Client) importUserNoDestination(ctx context.Context, client *cognitoidentityprovider.Client, limiter *rate.Limiter, userPoolID string, user selectedUser) (importOutcome, error) {
+	existingEmail, exists, err := c.findUserEmailByUsername(ctx, userPoolID, user.User.Username)
+	if err != nil {
+		return 0, err
+	}
+
+	if exists {
+		normalizedExisting := normalizeCognitoEmail(existingEmail)
+		if normalizedExisting != "" && normalizedExisting != user.Email {
+			return 0, fmt.Errorf("username %s already exists for different email %s", user.User.Username, existingEmail)
+		}
+		if err := c.updateImportedUser(ctx, userPoolID, user.User.Username, user.User); err != nil {
+			return 0, fmt.Errorf("failed to update existing username %s: %w", user.User.Username, err)
+		}
+		return importUpdated, nil
+	}
+
+	return c.createOrFallbackUpdate(ctx, client, limiter, userPoolID, user)
+}
+
+func (c *Client) createOrFallbackUpdate(ctx context.Context, client *cognitoidentityprovider.Client, limiter *rate.Limiter, userPoolID string, user selectedUser) (importOutcome, error) {
+	err := c.createImportedUser(ctx, client, limiter, userPoolID, user.User)
+	if err == nil {
+		return importCreated, nil
+	}
+	if !isUsernameExistsError(err) {
+		return 0, fmt.Errorf("failed to create user %s: %w", user.User.Username, err)
+	}
+
+	updateErr := c.updateImportedUser(ctx, userPoolID, user.User.Username, user.User)
+	if updateErr == nil {
+		return importUpdated, nil
+	}
+	if !isUserNotFoundError(updateErr) {
+		return 0, fmt.Errorf("username %s exists but update fallback failed: %w", user.User.Username, updateErr)
+	}
+
+	time.Sleep(2 * time.Second)
+	retryErr := c.createImportedUser(ctx, client, limiter, userPoolID, user.User)
+	if retryErr != nil {
+		return 0, fmt.Errorf("username %s had create/update race; retry create failed: %w", user.User.Username, retryErr)
+	}
+	return importCreated, nil
+}
+
+func (c *Client) importUserSameDestination(ctx context.Context, userPoolID, destinationUsername string, user selectedUser) (importOutcome, error) {
+	if err := c.updateImportedUser(ctx, userPoolID, destinationUsername, user.User); err != nil {
+		return 0, fmt.Errorf("failed to update user %s: %w", destinationUsername, err)
+	}
+	return importUpdated, nil
+}
+
+func (c *Client) importUserDifferentDestination(ctx context.Context, client *cognitoidentityprovider.Client, limiter *rate.Limiter, userPoolID, destinationUsername string, user selectedUser, allowRecreate bool) (importOutcome, error) {
+	if !allowRecreate {
+		return 0, fmt.Errorf("recreate required for email %s (destination username %s, source username %s); rerun with --allow-recreate", user.Email, destinationUsername, user.User.Username)
+	}
+	if err := c.recreateImportedUser(ctx, client, limiter, userPoolID, destinationUsername, user.User); err != nil {
+		return 0, fmt.Errorf("failed to recreate user for email %s: %w", user.Email, err)
+	}
+	return importRecreated, nil
 }
 
 func (c *Client) findUniqueUsernameByEmail(ctx context.Context, userPoolID, email string) (string, error) {
@@ -595,16 +661,31 @@ func (c *Client) syncUserGroups(ctx context.Context, userPoolID, username string
 		}
 	}
 
-	if len(toAdd) > 0 {
-		if err := c.AddUserToGroups(ctx, userPoolID, username, toAdd); err != nil {
-			return err
-		}
-	}
+	type opResult struct{ err error }
+	addCh := make(chan opResult, 1)
+	removeCh := make(chan opResult, 1)
 
-	if len(toRemove) > 0 {
-		if err := c.RemoveUserFromGroups(ctx, userPoolID, username, toRemove); err != nil {
-			return err
+	go func() {
+		if len(toAdd) > 0 {
+			addCh <- opResult{err: c.AddUserToGroups(ctx, userPoolID, username, toAdd)}
+		} else {
+			addCh <- opResult{}
 		}
+	}()
+
+	go func() {
+		if len(toRemove) > 0 {
+			removeCh <- opResult{err: c.RemoveUserFromGroups(ctx, userPoolID, username, toRemove)}
+		} else {
+			removeCh <- opResult{}
+		}
+	}()
+
+	if res := <-addCh; res.err != nil {
+		return res.err
+	}
+	if res := <-removeCh; res.err != nil {
+		return res.err
 	}
 
 	return nil
@@ -731,6 +812,46 @@ func printEmailImportSummary(report emailImportReport, dryRun bool) {
 
 func normalizeCognitoEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
+}
+
+func findAPIErrorCode(err error) string {
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.ErrorCode()
+	}
+	return ""
+}
+
+func isUsernameExistsError(err error) bool {
+	return findAPIErrorCode(err) == "UsernameExistsException"
+}
+
+func isUserNotFoundError(err error) bool {
+	return findAPIErrorCode(err) == "UserNotFoundException"
+}
+
+func (c *Client) findUserEmailByUsername(ctx context.Context, userPoolID, username string) (string, bool, error) {
+	client := cognitoidentityprovider.NewFromConfig(c.Cfg)
+	input := &cognitoidentityprovider.AdminGetUserInput{
+		UserPoolId: aws.String(userPoolID),
+		Username:   aws.String(username),
+	}
+
+	output, err := client.AdminGetUser(ctx, input)
+	if err != nil {
+		if isUserNotFoundError(err) {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("failed to get user by username %s: %w", username, err)
+	}
+
+	for _, attr := range output.UserAttributes {
+		if attr.Name != nil && *attr.Name == "email" && attr.Value != nil {
+			return *attr.Value, true, nil
+		}
+	}
+
+	return "", true, nil
 }
 
 func sanitizeUsername(username string) string {
