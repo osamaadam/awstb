@@ -3,6 +3,7 @@ package cognito
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
@@ -65,21 +66,17 @@ func (c *Client) ListUserGroups(ctx context.Context, userPoolID, username string
 	defer fetchSpinner.Done()
 
 	var groups []Group
-	var nextToken *string
-
-	for {
+	err := awsutil.Paginate(ctx, func(token *string) (*string, error) {
 		input := &cognitoidentityprovider.AdminListGroupsForUserInput{
 			UserPoolId: aws.String(userPoolID),
 			Username:   aws.String(username),
 			Limit:      aws.Int32(60),
-			NextToken:  nextToken,
+			NextToken:  token,
 		}
-
 		result, err := client.AdminListGroupsForUser(ctx, input)
 		if err != nil {
 			return nil, fmt.Errorf("AdminListGroupsForUser API call failed: %w", err)
 		}
-
 		for _, group := range result.Groups {
 			if group.GroupName != nil {
 				g := Group{
@@ -91,15 +88,12 @@ func (c *Client) ListUserGroups(ctx context.Context, userPoolID, username string
 				groups = append(groups, g)
 			}
 		}
-
 		fetchSpinner.UpdateCount(len(groups))
-
-		if result.NextToken == nil {
-			break
-		}
-		nextToken = result.NextToken
+		return result.NextToken, nil
+	})
+	if err != nil {
+		return nil, err
 	}
-
 	return groups, nil
 }
 
@@ -209,6 +203,10 @@ func (c *Client) AddUserToGroups(ctx context.Context, userPoolID, username strin
 	for i := 0; i < len(groups); i++ {
 		res := <-results
 		if res.err != nil {
+			if findAPIErrorCode(res.err) == "ResourceNotFoundException" {
+				fmt.Fprintf(os.Stderr, "warning: group %s not found in target pool, skipping\n", res.groupName)
+				continue
+			}
 			return fmt.Errorf("failed to add user to group %s: %w", res.groupName, res.err)
 		}
 	}
